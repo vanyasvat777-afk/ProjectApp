@@ -1,0 +1,108 @@
+
+services:
+
+  #Prod DB
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER_FILE: /run/secrets/postgres_user
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+      POSTGRES_DB: rooms
+    secrets:
+      - postgres_user
+      - postgres_password
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - 'pg_isready -h 127.0.0.1 -U "$$(cat /run/secrets/postgres_user)" -d "$${POSTGRES_DB}"'
+      interval: 2s
+      timeout: 3s
+      retries: 30
+      start_period: 5s
+
+
+  #Prod App
+  app:
+    build:
+      context: .
+      target: app
+    restart: unless-stopped
+    environment:
+      PORT: 8000
+      PGHOST: db
+      PGPORT: 5432
+      PGUSER_FILE: /run/secrets/postgres_user
+      PGPASSWORD_FILE: /run/secrets/postgres_password
+      PGDATABASE: rooms
+    secrets:
+      - postgres_user
+      - postgres_password
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+    init: true
+
+
+  #Test DB
+  db-test:
+    image: postgres:17-alpine
+    profiles:
+      - test
+    environment:
+      POSTGRES_USER_FILE: /run/secrets/postgres_user
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+      POSTGRES_DB: rooms_test
+    secrets:
+      - postgres_user
+      - postgres_password
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - 'pg_isready -h 127.0.0.1 -U "$$(cat /run/secrets/postgres_user)" -d "$${POSTGRES_DB}"'
+      interval: 2s
+      timeout: 3s
+      retries: 30
+      start_period: 5s
+
+
+  #Tests
+  app-test:
+    build:
+      context: .
+      target: tests
+    profiles:
+      - test
+    environment:
+      NODE_ENV: test
+      PGHOST: db-test
+      PGPORT: 5432
+      PGUSER_FILE: /run/secrets/postgres_user
+      PGPASSWORD_FILE: /run/secrets/postgres_password
+      PGDATABASE: rooms_test
+    secrets:
+      - postgres_user
+      - postgres_password
+    depends_on:
+      db-test:
+        condition: service_healthy
+    init: true
+    command: ["npm", "test"]
+
+
+# Volumes
+volumes:
+  pgdata:
+
+# Secrets
+secrets:
+  postgres_user:
+    file: ./secrets/postgres_user.txt
+  postgres_password:
+    file: ./secrets/postgres_password.txt
